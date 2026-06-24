@@ -1,0 +1,32 @@
+# OS / 编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Claude Code 会话配置（个人偏好，不入仓）
+.claude/
+
+# Node / npm
+node_modules/
+npm-debug.log*
+yarn-error.log
+
+# codegraph 本地索引（每个项目都会重新生成）
+.codegraph/
+
+# 上游 codegraph 源码参考（保留为外部参考，不入本仓）
+codegraph-main/
+
+# 备份目录（备份用于回滚，不入仓）
+.backup/
+codegraph-spec/.backup/
+codegraph-spec/__tests__/spec-fixtures/per-rule-test/results/
+
+# 临时文件
+/tmp/
+*.log
+spec-report.json
+fixture-results.md

@@ -1,0 +1,175 @@
+name: Codegraph Spec Check
+
+# 在 PR 和 push 到 main 时跑规范检查
+# 任何 verify-spec 失败 → PR Gate
+# fixtures 实测报告作为 artifact 上传
+
+on:
+  pull_request:
+    paths:
+      - 'codegraph-spec/src/**'
+      - 'codegraph-spec/__tests__/spec-fixtures/**'
+      - 'codegraph-spec/**'
+      - '.github/workflows/spec-check.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'codegraph-spec/**'
+      - '.github/workflows/spec-check.yml'
+
+jobs:
+  # ============================================================================
+  # Job 1: 规范反模式检查（静态）
+  # ============================================================================
+  verify-spec:
+    name: Verify Spec (anti-patterns)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Run verify-spec.mjs
+        env:
+          CODEGRAPH_ALLOW_UNSAFE_NODE: '1'
+        run: |
+          if [ -d "codegraph-spec/src" ]; then
+            node codegraph-spec/scripts/verify-spec.mjs codegraph-spec/src/ --format=json > spec-report.json
+            SPEC_EXIT=$?
+          else
+            echo "No codegraph-spec/src/ directory, skipping source verification"
+            echo "[]" > spec-report.json
+            SPEC_EXIT=0
+          fi
+
+          echo "Spec verification exit code: $SPEC_EXIT"
+          cat spec-report.json | head -100
+          exit $SPEC_EXIT
+
+      - name: Upload spec report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spec-report
+          path: spec-report.json
+
+  # ============================================================================
+  # Job 2: Fixture 实测（动态 — 跑 codegraph 索引并对比）
+  # ============================================================================
+  test-fixtures:
+    name: Test Fixtures (codegraph indexing)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install codegraph
+        run: |
+          npm install -g codegraph
+
+      - name: Verify codegraph installed
+        run: |
+          codegraph --version || (echo "codegraph not available" && exit 1)
+
+      - name: Run fixture runner
+        env:
+          CODEGRAPH_ALLOW_UNSAFE_NODE: '1'
+        run: |
+          node codegraph-spec/scripts/run-fixtures.mjs --out=codegraph-spec/fixture-results.md
+          echo "---"
+          cat codegraph-spec/fixture-results.md
+
+      - name: Upload fixture results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixture-results
+          path: codegraph-spec/fixture-results.md
+
+  # ============================================================================
+  # Job 3: PR 评论（仅 PR 触发）
+  # ============================================================================
+  comment-pr:
+    name: Comment on PR
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    needs: [verify-spec, test-fixtures]
+    timeout-minutes: 2
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download spec report
+        uses: actions/download-artifact@v4
+        with:
+          name: spec-report
+          path: artifacts/
+
+      - name: Download fixture results
+        uses: actions/download-artifact@v4
+        with:
+          name: fixture-results
+          path: artifacts/
+
+      - name: Read results
+        id: results
+        run: |
+          echo "Spec report:"
+          cat artifacts/spec-report.json | head -50
+          echo ""
+          echo "Fixture results:"
+          head -30 artifacts/fixture-results.md
+
+      - name: Post PR comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const specReport = JSON.parse(fs.readFileSync('artifacts/spec-report.json', 'utf8'));
+            const fixtureReport = fs.readFileSync('artifacts/fixture-results.md', 'utf-8');
+
+            const errors = specReport.findings.filter(f => f.severity === 'error');
+            const warnings = specReport.findings.filter(f => f.severity === 'warning');
+
+            let body = `## Codegraph Spec Check\n\n`;
+
+            if (errors.length > 0) {
+              body += `:x: **${errors.length} errors** must be fixed:\n\n`;
+              body += errors.slice(0, 20).map(f =>
+                `- \`${f.filePath.split('/').slice(-3).join('/')}:${f.line}\` — ${f.message}`
+              ).join('\n');
+              if (errors.length > 20) body += `\n- ... and ${errors.length - 20} more`;
+            } else {
+              body += `:white_check_mark: No spec errors.\n`;
+            }
+
+            if (warnings.length > 0) {
+              body += `\n\n:warning: **${warnings.length} warnings** (non-blocking):\n`;
+              body += warnings.slice(0, 10).map(f =>
+                `- \`${f.filePath.split('/').slice(-3).join('/')}:${f.line}\` — ${f.message}`
+              ).join('\n');
+              if (warnings.length > 10) body += `\n- ... and ${warnings.length - 10} more`;
+            }
+
+            // Fixture summary
+            const fixtureLines = fixtureReport.split('\n').slice(0, 12);
+            body += `\n\n### :test_tube: Fixture Test Results\n\n<details><summary>Show fixture report</summary>\n\n`;
+            body += '```\n' + fixtureLines.join('\n') + '\n...\n```\n</details>\n\n';
+            body += `Full reports are available in the workflow artifacts.`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });
