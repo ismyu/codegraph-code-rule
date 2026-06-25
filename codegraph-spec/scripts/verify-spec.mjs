@@ -441,6 +441,36 @@ const RULES = {
     },
   },
 
+  'field-injection': {
+    severity: 'warning',
+    docs: 'per-language/java.md#java12禁止字段注入',
+    check(filePath, content, lines) {
+      if (langOf(filePath) !== 'java') return [];
+      const findings = [];
+      lines.forEach((line, i) => {
+        // v0.12: @Autowired / @Resource 字段注入检测（排除 private final = 构造器注入的合规形式）
+        const isAnn = /^\s*@(Autowired|Resource|Inject)\s*$/.test(line);
+        const isAnnInline = /^\s*@(Autowired|Resource|Inject)\s+(private|protected)\s+(?!final\s)/.test(line);
+        if (isAnn || isAnnInline) {
+          const next = lines[i + 1] || '';
+          const fieldIsNonFinal = /^\s*(?:private|protected)\s+(?!final\s)/.test(next);
+          const sameLineField = /(?:private|protected)\s+(?!final\s)/.test(line);
+          if (fieldIsNonFinal || sameLineField) {
+            findings.push({
+              line: i + 1,
+              column: 1,
+              text: line.trim(),
+              rule: 'field-injection',
+              message: '字段注入违反 JAVA.4 — 改用构造器注入 + `private final` 才能建 type_of 边',
+              severity: 'warning',
+            });
+          }
+        }
+      });
+      return findings;
+    },
+  },
+
   'wildcard-re-export': {
     severity: 'warning',
     docs: '../docs/02-module-organization.md#规则-23避免重新导出聚合桶',
