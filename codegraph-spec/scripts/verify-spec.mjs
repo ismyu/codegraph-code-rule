@@ -494,6 +494,52 @@ const RULES = {
     },
   },
 
+  'giant-class': {
+    severity: 'warning',
+    docs: 'per-language/java.md#java16类体--500-行巨型类',
+    check(filePath, content, lines) {
+      if (langOf(filePath) !== 'java') return [];
+      const findings = [];
+      // v0.12: Java 类体 > 500 行检测（brace 配对启发式）
+      const classRegex = /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:public\s+)?(?:abstract\s+)?(?:final\s+)?class\s+(\w+)/;
+      let classStart = -1;
+      let className = '';
+      let depth = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(classRegex);
+        if (m && classStart < 0) {
+          className = m[1];
+          classStart = i;
+          depth = (lines[i].match(/\{/g) || []).length - (lines[i].match(/\}/g) || []).length;
+          if (depth <= 0) {
+            classStart = -1;
+            depth = 0;
+          }
+          continue;
+        }
+        if (classStart >= 0) {
+          depth += (lines[i].match(/\{/g) || []).length;
+          depth -= (lines[i].match(/\}/g) || []).length;
+          if (depth <= 0) {
+            const len = i - classStart + 1;
+            if (len > 500) {
+              findings.push({
+                line: classStart + 1,
+                column: 1,
+                text: `${className}: ${len} lines`,
+                rule: 'giant-class',
+                message: `类 ${className} ${len} 行 > 500 行限制 — 按职责拆分多个 Service`,
+                severity: 'warning',
+              });
+            }
+            classStart = -1;
+          }
+        }
+      }
+      return findings;
+    },
+  },
+
   'wildcard-re-export': {
     severity: 'warning',
     docs: '../docs/02-module-organization.md#规则-23避免重新导出聚合桶',
