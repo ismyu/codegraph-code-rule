@@ -84,7 +84,7 @@ Available rules:
   anonymous-export, any-usage, string-callback, service-locator,
   large-function, deep-nesting, utility-bucket, wildcard-re-export,
   dynamic-method-call, non-null-assertion, error-swallow, string-status-type,
-  short-identifier
+  short-identifier, field-injection, generic-exception, giant-class
 
 Examples:
   node scripts/verify-spec.mjs src/
