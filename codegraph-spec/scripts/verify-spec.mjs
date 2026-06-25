@@ -597,6 +597,33 @@ const RULES = {
           });
           continue;
         }
+        // v0.12: 单行 catch + log.* 吞错模式
+        if (/\bcatch\s*\([^)]*\)\s*\{\s*log\.(debug|info|warn|error)\s*\([^;]*\)\s*;?\s*\}/.test(line)) {
+          findings.push({
+            line: i + 1,
+            column: 1,
+            text: line.trim(),
+            rule: 'error-swallow',
+            message: '单行 catch+log.* 吞掉异常 — 错误传播被切断',
+            severity: 'warning',
+          });
+          continue;
+        }
+        // v0.12: 多行 catch（catch 在一行，log.* 在下一行）
+        if (/\bcatch\s*\([^)]*\)\s*\{\s*$/.test(line)) {
+          const next = lines[i + 1] || '';
+          if (/^\s*log\.(debug|info|warn|error)\s*\(/.test(next)) {
+            findings.push({
+              line: i + 1,
+              column: 1,
+              text: line.trim() + ' / ' + next.trim(),
+              rule: 'error-swallow',
+              message: '多行 catch+log.* 吞掉异常 — 错误传播被切断',
+              severity: 'warning',
+            });
+            continue;
+          }
+        }
         if (lang === 'py') {
           // Python: except ...: pass / ...  （单行）
           if (/^\s*except\b.*:\s*(?:pass|\.\.\.)\s*$/.test(line)) {
