@@ -71,6 +71,8 @@
 
 **影响**：`codegraph_node processOrder` 返回的 body 被截断，agent 看不全职责
 
+> **Java 版**：方法签名 `private/public ... methodName(...)` 同样适用。实证 `myuu-audit-agent` 中 `randomSampling()` 177 行（A6 阈值 50 行）。详见 [java.md §JAVA.11](per-language/java.md#java11方法体--50-行)。
+
 ---
 
 ## A7 错误吞掉
@@ -82,6 +84,12 @@
 
 **影响**：error 处理路径在 call graph 里消失，agent 看不到 `NotFoundError` 类节点
 
+> **Java 版**：
+> - 单行 `} catch (Exception e) { log.debug(...); }` 是 Spring 项目吞错高频模式 → 错误传播在 call graph 消失
+> - `throw new RuntimeException(msg)` 替代自定义异常类 → codegraph 看不到 `IllegalPathException` 等业务异常节点
+>
+> 详见 [java.md §JAVA.6/§JAVA.14/§JAVA.15](per-language/java.md)。
+
 ---
 
 ## A8 utils 桶
@@ -92,6 +100,8 @@
 | `src/helpers/` | `src/_internal/`（私有，不导出） |
 
 **影响**：函数缺失 domain context，agent 搜 `getUserById` 不知道是 user domain
+
+> **Java 版**：文件名后缀 `*Utils.java` / `*Util.java` / `*Helper.java` 同样违反（实证 `myuu-audit-agent/utils/` 12 个工具类）。Spring 项目按业务域拆 `accounts/` `audit/` `reconciliation/`。详见 [java.md §JAVA.13](per-language/java.md#java13utilsjava--utiljava--helperjava-是反模式)。
 
 ---
 
