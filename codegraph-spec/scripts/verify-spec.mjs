@@ -471,6 +471,29 @@ const RULES = {
     },
   },
 
+  'generic-exception': {
+    severity: 'warning',
+    docs: 'per-language/java.md#java14禁止-throw-new-runtimeexception',
+    check(filePath, content, lines) {
+      if (langOf(filePath) !== 'java') return [];
+      const findings = [];
+      lines.forEach((line, i) => {
+        // v0.12: throw new RuntimeException / Exception 检测
+        if (/\bthrow\s+new\s+(RuntimeException|Exception)\s*\(/.test(line)) {
+          findings.push({
+            line: i + 1,
+            column: 1,
+            text: line.trim(),
+            rule: 'generic-exception',
+            message: '通用异常 — 改用业务异常类（codegraph 看不到具体节点）',
+            severity: 'warning',
+          });
+        }
+      });
+      return findings;
+    },
+  },
+
   'wildcard-re-export': {
     severity: 'warning',
     docs: '../docs/02-module-organization.md#规则-23避免重新导出聚合桶',
