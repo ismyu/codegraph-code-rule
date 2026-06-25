@@ -14,19 +14,27 @@
  *   --quiet           Only print summary
  *   --help            Show this help
  *
- * Detected rules:
- *   anonymous-export     `export default { ... }` or `module.exports = { ... }`
- *   any-usage            `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`
- *   string-callback      `setTimeout('fn', ...)`, `handlers['name']()`
- *   service-locator      Global singleton pattern (`Services.foo()`)
- *   large-function       Functions > 50 lines
- *   deep-nesting         > 3 levels of if/for/while nesting
- *   utility-bucket       utils.ts / helpers.ts / misc.ts filename
- *   wildcard-re-export   `export * from ...`
- *   dynamic-method-call  `obj[methodName](...)` computed property access
- *   non-null-assertion   `!.` non-null assertion (TS)
- *   error-swallow        Empty `catch {}` blocks
- *   string-status-type   `type X = 'a' | 'b'` for status (instead of enum)
+ * Detected rules (tag = 适用语言):
+ *   anonymous-export     `export default { ... }` or `module.exports = { ... }`        [JS/TS]
+ *   any-usage            `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`            [JS/TS]
+ *   string-callback      `setTimeout('fn', ...)`, `handlers['name']()`                  [JS/TS]
+ *   wildcard-re-export   `export * from ...`                                           [JS/TS]
+ *   non-null-assertion   `!.` non-null assertion                                       [JS/TS]
+ *   string-status-type   `type X = 'a' | 'b'` for status (instead of enum)             [JS/TS]
+ *   large-function       Functions > 50 lines                                          [JS/TS]
+ *   deep-nesting         > 3 levels of if/for/while nesting                            [brace langs]
+ *   utility-bucket       utils.ts / helpers.ts / misc.ts filename                      [all]
+ *   service-locator      Global singleton pattern (`Services.foo()`)                    [all]
+ *   dynamic-method-call  `obj[methodName](...)`, Python `getattr(o,n)()`               [all]
+ *   error-swallow        Empty `catch {}` / Python `except: pass`                      [all]
+ *   short-identifier     Abbreviated name w/ consecutive caps (procUR, calcOT)          [JS/TS/Py/Java]
+ *
+ * 多语言覆盖（v0.10）—— 历史 bug：规则全是 JS/TS regex 却声明 18 语言，扫 Python 返 0 violations 假合规。
+ *   ✅ JS/TS   — 全部 13 条规则
+ *   ✅ Python  — short-identifier / error-swallow(except:pass) / dynamic(getattr, dict[]) / service-locator
+ *   ✅ Java    — short-identifier / error-swallow(catch{}) / service-locator / dynamic(dict[] 由 codegraph 侧体现)
+ *   ⚠️ 其他语言（Go/Rust/Swift/Kotlin/Dart/C++/PHP/Ruby）— 仅语言无关规则；语言特有反模式待补（缺 fixture 无法针对性验证）
+ *   已知漏报：short-identifier 漏 vldEml 类（无连续大写的辅音缩写）—— 完美检测需常用词白名单，过度工程
  */
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -75,7 +83,8 @@ Options:
 Available rules:
   anonymous-export, any-usage, string-callback, service-locator,
   large-function, deep-nesting, utility-bucket, wildcard-re-export,
-  dynamic-method-call, non-null-assertion, error-swallow, string-status-type
+  dynamic-method-call, non-null-assertion, error-swallow, string-status-type,
+  short-identifier
 
 Examples:
   node scripts/verify-spec.mjs src/
@@ -92,6 +101,53 @@ const SOURCE_EXTENSIONS = new Set([
   '.py', '.go', '.java', '.rs', '.rb', '.php', '.swift',
   '.kt', '.dart', '.cpp', '.cc', '.cxx', '.hpp', '.h',
 ]);
+
+// JS/TS 家族扩展名 —— export default / as any / setTimeout 等规则仅对此家族有效
+const JS_TS_EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
+
+// 大括号语言扩展名 —— large-function/deep-nesting 等依赖 {} 配对的规则仅对这些有效
+// （Python/Ruby 用缩进，不适用 brace 类规则）
+const BRACE_EXTS = [
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+  '.java', '.go', '.rs', '.php', '.swift', '.kt', '.dart',
+  '.cpp', '.cc', '.cxx', '.hpp', '.h',
+];
+
+// 每条规则适用的语言（扩展名列表）；未列出的规则 = 全语言。
+// 集中管理，避免 JS/TS 专用 regex 误扫 Python/Go 等语言（历史 bug：返回 0 violations 假合规）。
+const RULE_LANGS = {
+  'anonymous-export':     JS_TS_EXTS,                 // export default / module.exports 是 JS/TS 语法
+  'any-usage':            JS_TS_EXTS,                 // as any / @ts-ignore 是 TS 语法
+  'string-callback':      JS_TS_EXTS,                 // setTimeout/addEventListener/.on 是 JS 运行时 API
+  'wildcard-re-export':   JS_TS_EXTS,                 // export * 是 ESM 语法
+  'non-null-assertion':   JS_TS_EXTS,                 // !. 是 TS 语法
+  'string-status-type':   JS_TS_EXTS,                 // type X = 'a' | 'b' 是 TS 语法
+  'large-function':       JS_TS_EXTS,                 // functionRegex 只识别 JS function/const=> 语法
+  'deep-nesting':         BRACE_EXTS,                 // 依赖 {} 配对（Python/Ruby 缩进语言排除）
+  'short-identifier':     [...JS_TS_EXTS, '.py', '.java'],  // 跨 ts/js/py/java 函数/方法定义名
+  // 全语言（未列出）：utility-bucket（文件名）/ service-locator / error-swallow / dynamic-method-call
+};
+
+// 规范化语言 tag，供 check 内按语言分支（如 error-swallow 区分 catch vs except）
+function langOf(filePath) {
+  const ext = extname(filePath).toLowerCase();
+  if (JS_TS_EXTS.includes(ext)) return 'js';
+  const map = {
+    '.py': 'py', '.java': 'java', '.go': 'go', '.rs': 'rust',
+    '.rb': 'ruby', '.php': 'php', '.swift': 'swift', '.kt': 'kotlin',
+    '.dart': 'dart',
+    '.cpp': 'cpp', '.cc': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp', '.h': 'cpp',
+  };
+  return map[ext] || ext.replace('.', '') || 'unknown';
+}
+
+// 规则是否适用于该文件（按 RULE_LANGS 过滤；未声明 = 全语言）
+function ruleApplies(ruleName, filePath) {
+  const exts = RULE_LANGS[ruleName];
+  if (!exts) return true;
+  const lower = filePath.toLowerCase();
+  return exts.some(e => lower.endsWith(e));
+}
 
 const IGNORE_DIRS = new Set([
   'node_modules', '.git', '.codegraph', 'dist', 'build', 'out',
@@ -393,8 +449,9 @@ const RULES = {
     docs: '../docs/05-call-paths.md#规则-53避免动态方法调用',
     check(filePath, content, lines) {
       const findings = [];
+      const lang = langOf(filePath);
       lines.forEach((line, i) => {
-        // obj[xxx] 或 obj["xxx"] 调用模式
+        // 通用: obj[xxx]() / obj["xxx"]() 计算属性访问 + 调用
         if (/\]\s*\(/.test(line) || /\[\s*['"`]\w+['"`]\s*\]\s*\(/.test(line)) {
           findings.push({
             line: i + 1,
@@ -402,6 +459,18 @@ const RULES = {
             text: line.trim(),
             rule: 'dynamic-method-call',
             message: '计算属性访问 + 调用 — 完全不可见',
+            severity: 'error',
+          });
+          return;
+        }
+        // Python: getattr(obj, name)() 动态分发（PY.7 / CLAUDE.md 必避）
+        if (lang === 'py' && /\bgetattr\s*\([^)]*\)\s*\(/.test(line)) {
+          findings.push({
+            line: i + 1,
+            column: 1,
+            text: line.trim(),
+            rule: 'dynamic-method-call',
+            message: 'getattr(obj, name)() 动态分发 — codegraph 看不到目标方法',
             severity: 'error',
           });
         }
@@ -442,8 +511,10 @@ const RULES = {
     docs: '06-anti-patterns.md#反模式-a14错误吞掉',
     check(filePath, content, lines) {
       const findings = [];
+      const lang = langOf(filePath);
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
+        // JS/TS/Java/C#: catch (...) {} 空体
         if (/\bcatch\s*\([^)]*\)\s*\{\s*\}/.test(line)) {
           findings.push({
             line: i + 1,
@@ -453,6 +524,32 @@ const RULES = {
             message: '空 catch 块吞掉异常 — 错误传播被切断',
             severity: 'warning',
           });
+          continue;
+        }
+        if (lang === 'py') {
+          // Python: except ...: pass / ...  （单行）
+          if (/^\s*except\b.*:\s*(?:pass|\.\.\.)\s*$/.test(line)) {
+            findings.push({
+              line: i + 1,
+              column: 1,
+              text: line.trim(),
+              rule: 'error-swallow',
+              message: '空 except 体（pass/...）吞掉异常 — 错误传播被切断',
+              severity: 'warning',
+            });
+            continue;
+          }
+          // Python: except ...: 换行后首行是 pass/...
+          if (/^\s*except\b.*:\s*$/.test(line) && i + 1 < lines.length && /^\s*(?:pass|\.\.\.)\s*$/.test(lines[i + 1])) {
+            findings.push({
+              line: i + 1,
+              column: 1,
+              text: line.trim(),
+              rule: 'error-swallow',
+              message: '空 except 体（pass/...）吞掉异常 — 错误传播被切断',
+              severity: 'warning',
+            });
+          }
         }
       }
       return findings;
@@ -476,6 +573,54 @@ const RULES = {
             message: `状态类型 ${match[1]} 用字符串联合 — 建议改用 enum 提升可搜索性`,
             severity: 'info',
           });
+        }
+      });
+      return findings;
+    },
+  },
+
+  'short-identifier': {
+    severity: 'info',
+    docs: '../docs/01-naming-conventions.md#规则-n3搜索友好标识符',
+    check(filePath, content, lines) {
+      const findings = [];
+      const lang = langOf(filePath);
+      // 各语言函数/方法定义名提取
+      const defPatterns = {
+        js: [
+          /\bfunction\s+([A-Za-z_$][\w$]*)/g,                                          // function foo()
+          /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>/g, // const foo = () =>
+        ],
+        py: [
+          /\bdef\s+([A-Za-z_]\w*)/g,                                                    // def foo()
+        ],
+        java: [
+          /\b(?:public|private|protected)\s+(?:[\w<>\[\],?\s]+?)\s+([A-Za-z_]\w*)\s*\(/g, // 修饰符 返回类型 name(
+        ],
+      };
+      const patterns = defPatterns[lang] || [];
+      const reported = new Set();
+      lines.forEach((line, i) => {
+        for (const re of patterns) {
+          re.lastIndex = 0;
+          let m;
+          while ((m = re.exec(line)) !== null) {
+            const name = m[1];
+            if (!name) continue;
+            // 启发式：长度 ≤ 8 且含连续 ≥2 大写字母（覆盖 procUR/calcOT/URL/ID 类缩写）
+            // 已知漏报：vldEml 类无连续大写的辅音缩写 —— 完美检测需常用词白名单，过度工程
+            if (name.length <= 8 && /[A-Z]{2,}/.test(name) && !reported.has(name)) {
+              reported.add(name);
+              findings.push({
+                line: i + 1,
+                column: (m.index || 0) + 1,
+                text: name,
+                rule: 'short-identifier',
+                message: `标识符 \`${name}\` 疑似缩写（含连续大写字母）—— codegraph name 字段无可读性，自然语言搜索难命中。建议完整命名（processUserRegistration 而非 procUR）。`,
+                severity: 'info',
+              });
+            }
+          }
         }
       });
       return findings;
@@ -508,10 +653,12 @@ function countBraces(line, openChar = '{', closeChar = '}') {
 // Runner
 // =============================================================================
 
-function isFalsePositiveLine(line) {
+function isFalsePositiveLine(line, lang) {
   const trimmed = line.trim();
-  // 注释行（多行块注释 `*` 起始 / 单行 `//` 起始 / 块注释开头 `/*`）
+  // 注释行（多行块注释 `*` 起始 / 单行 `//` 起始 / 块注释开头 `/*` / Python·Ruby 行注释 `#`）
+  // 注：Rust `#` 是属性宏（#[derive]），不在此过滤
   if (trimmed.startsWith('*') || trimmed.startsWith('//') || trimmed.startsWith('/*')) return true;
+  if ((lang === 'py' || lang === 'ruby') && trimmed.startsWith('#')) return true;
   // 字符串字面量行（行内只有引号包裹的内容）
   if (/^\s*['"`].*['"`]\s*[;,)\]]?\s*$/.test(line)) return true;
   // regex literal 行（任意位置出现 `/.../flags` 模式）：
@@ -528,12 +675,14 @@ function isFalsePositiveLine(line) {
 }
 
 function runRules(filePath, content, enabledRules) {
+  const lang = langOf(filePath);
   const rawLines = content.split('\n');
   // 过滤 false positive 行（注释/字符串/regex literal），但保留原行号 → 行号在 check 报错时仍可用
-  const lines = rawLines.map((line, i) => isFalsePositiveLine(line) ? '' : line);
+  const lines = rawLines.map((line, i) => isFalsePositiveLine(line, lang) ? '' : line);
   const findings = [];
   for (const [ruleName, rule] of Object.entries(RULES)) {
     if (enabledRules && !enabledRules.includes(ruleName)) continue;
+    if (!ruleApplies(ruleName, filePath)) continue;
     try {
       findings.push(...rule.check(filePath, content, lines));
     } catch (err) {
