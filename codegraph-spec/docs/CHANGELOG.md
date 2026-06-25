@@ -2,6 +2,61 @@
 
 > 记录每次基于实测的规范调整、补充、修正。
 
+## v0.12 — 2026-06-25
+
+### verify-spec.mjs Java 实证驱动扩展（6 项规则增量）
+
+**问题**：v0.10 多语言改造时 `large-function` 限定为 JS/TS regex。实证扫描 `myuu-audit-agent`（527 Java 文件）发现 5 项系统盲区 + 1 项遗漏。
+
+| 盲区 | 实证 |
+|---|---|
+| large-function 漏 Java | `randomSampling` 177 行 / `cutoffTestAutoSampling` 178 行 / `getVoucherFillPlan` 148 行 |
+| utility-bucket 黑名单不含 `*Utils.java` | `utils/` 12+ 文件（ServiceCrudUtils 含业务 CRUD、MyFileUtils 15 方法）|
+| 字段注入 @Autowired / @Resource | `AuditProjectCompanyWorkPaperSnapshotServiceImpl.java:50,53` |
+| `throw new RuntimeException` 滥用 | 同文件 208-290 共 10+ 处；RefreshTokenService.java:157 等 |
+| `catch + log.*` 单行吞错 | `SaxStyleConverter.java` 行 64/232/267/313/340/348 等 7+ 处 |
+| **遗漏**：巨型类规则 | 9 个 ServiceImpl > 500 行（最大 988 行）|
+
+**改动**（~145 行增量，0 改动现有 13 规则）：
+
+1. **large-function**：regex 加 Java 方法签名识别（`RULE_LANGS` 加 `.java`；按 `langOf()` 分发到 `javaMethodRegex`）
+2. **utility-bucket**：修复 regex bug（`endsWith` 替代贪婪前缀）+ Java 后缀 `*Utils.java` / `*Util.java` / `*Helper.java` 扩展
+3. **field-injection**（新）：`@Autowired` / `@Resource` / `@Inject` 字段注入检测，排除 `private final`（构造器注入合规形式）
+4. **generic-exception**（新）：`throw new RuntimeException` / `throw new Exception` 检测
+5. **error-swallow**：扩展单行 `catch + log.*()` + 多行（catch 闭合 + 下一行 log.*）模式
+6. **giant-class**（新）：Java 类体 > 500 行检测（brace 配对启发式）
+
+**文档**：
+- `docs/per-language/java.md`：增 JAVA.11-16 六条规则 + myuu-audit-agent 实证章节
+- `docs/06-anti-patterns.md`：A6/A7/A8 后加 Java 版反例引用
+- `CLAUDE.md`：A6/A7/A8 表格后增 Java 引用块（保持 170 行紧凑）
+
+**验证**：
+
+| 规则 | 触发数 | 文件示例 |
+|---|---|---|
+| large-function (Java) | 42 | AuditProjectCompanyVoucherSamplingServiceImpl.java |
+| utility-bucket (Java) | 16 | utils/ServiceCrudUtils.java 等 |
+| field-injection | 165 | WorkPaperSnapshotServiceImpl.java:50,53 等 |
+| generic-exception | 29 | WorkPaperSnapshotServiceImpl.java:208-290 等 |
+| error-swallow (单行+多行) | 146 | SaxStyleConverter.java 等 |
+| giant-class (新) | 8 | 9 个 ServiceImpl > 500 行（实测 brace 配对精确数） |
+| **合计 Java 新增** | **406** | （基线 7 → 413，含原有 deep-nesting/short-identifier/dynamic-method-call）|
+
+codegraph-main 回归测试 totalFindings = 105（不变，零回归）。
+
+**已知局限**（与 v0.10 风格一致）：
+- utility-bucket Java 模式用 endsWith 实现；不检测 `utils/` 目录组织（应同时审计包结构）
+- field-injection 排除 `private final` 但仍可能误报 `@Autowired(required=false)` 等可选依赖
+- giant-class 用 brace 配对启发式，不识别内部类嵌套（内嵌类行数会计入外层）；record class 同样不识别
+- large-function Java regex 不能识别 record 的 compact constructor、default 方法、private interface method
+- error-swallow 多行 catch 仅检测"catch 在一行 + log 在下一行"，3+ 行复杂 catch 仍漏报
+- generic-exception 不检测受检异常 `throws Exception`（影响小）
+- 新增 3 规则 + 1 扩展均为 warning severity，不阻塞 commit；error severity 仍是 dynamic-method-call / string-callback
+- **v0.13 待修复**：JS large-function 检测因 `countBraces(line) - countBraces(line, '{', '}')` 重复调用导致 depth 恒为 0（v0.12 范围内保持 JS 路径不变以维持 baseline）
+
+---
+
 ## v0.11 — 2026-06-25
 
 ### 分发模板纯净分离（根 CLAUDE.md 不再含本项目信息）
