@@ -21,7 +21,7 @@
 ```markdown
 # Codegraph-Friendly Coding Spec
 
-读代码前先看 `codegraph_*` MCP 工具的结果，不要盲 Read。详细规范见 `docs/`。
+读代码前先看 `codegraph_*` MCP 工具的结果，不要盲 Read。详细规范见 `codegraph-spec/docs/`。
 
 ## 强约束（必须遵守）
 
@@ -35,7 +35,7 @@
 
 **效果**：
 - AI 会避免最严重的反模式
-- AI 知道 `docs/` 是规范来源
+- AI 知道 `codegraph-spec/docs/` 是规范来源
 - 不会强制检查（无自动化）
 
 ---
@@ -44,7 +44,7 @@
 
 ### 3.1 把规范嵌入 `CLAUDE.md`
 
-把这个仓库根目录的 `CLAUDE.md` **完整复制**到你的项目根（重命名 `docs/` 路径为你的实际位置）。
+把这个仓库根目录的 `CLAUDE.md`（分发模板）**完整复制**到你的项目根。
 
 关键点（直接复用本仓库 `CLAUDE.md` 的内容）：
 
@@ -55,13 +55,13 @@
 
 | 场景 | 必看 |
 |---|---|
-| 改命名 | `docs/01-naming-conventions.md` |
-| 拆 / 合模块 | `docs/02-module-organization.md` |
-| 写 / 改函数 | `docs/03-function-shape.md` |
-| 涉及类型 | `docs/04-type-system.md` |
-| 调用链 / 流程 | `docs/05-call-paths.md` |
-| 想用"快速写法" | `docs/06-anti-patterns.md`（先查反例） |
-| 不确定边界 | `docs/07-borderline-cases.md` |
+| 改命名 | `codegraph-spec/docs/01-naming-conventions.md` |
+| 拆 / 合模块 | `codegraph-spec/docs/02-module-organization.md` |
+| 写 / 改函数 | `codegraph-spec/docs/03-function-shape.md` |
+| 涉及类型 | `codegraph-spec/docs/04-type-system.md` |
+| 调用链 / 流程 | `codegraph-spec/docs/05-call-paths.md` |
+| 想用"快速写法" | `codegraph-spec/docs/06-anti-patterns.md`（先查反例） |
+| 不确定边界 | `codegraph-spec/docs/07-borderline-cases.md` |
 
 ## 压缩前的检查清单
 
@@ -131,7 +131,6 @@ on:
   pull_request:
     paths:
       - 'src/**'
-      - '__tests__/spec-fixtures/**'
 
 jobs:
   spec-check:
@@ -144,7 +143,7 @@ jobs:
           node-version: '20'
 
       - name: Install codegraph
-        run: npm install -g @anthropic/codegraph
+        run: npm install -g @colbymchenry/codegraph
 
       - name: Run spec verification
         env:
@@ -187,20 +186,6 @@ jobs:
             });
 ```
 
-### 4.3 把 `__tests__/spec-fixtures/` 作为合约测试
-
-```bash
-# 1. 跑 codegraph 索引
-CODEGRAPH_ALLOW_UNSAFE_NODE=1 codegraph init
-
-# 2. 用 mcp__codegraph__codegraph_search 验证每个 fixture
-# 命名 fixture：搜索 kind:method name:findById
-# 类型 fixture：搜索 kind:interface name:UserRepository
-# 调用 fixture：搜索 kind:method name:charge
-
-# 3. 任何 fixture 行为变化 → 规范需要更新
-```
-
 ---
 
 ## 5. AI agent 集成要点
@@ -218,7 +203,7 @@ CLAUDE.md 是**高优先级入口**。塞太多反而稀释关键约束。
 ```markdown
 # CLAUDE.md
 - 强约束：6-8 条（直接列出）
-- 指引：链接到 `docs/`
+- 指引：链接到 `codegraph-spec/docs/`
 - 不放：详细反例（链接即可）
 ```
 
@@ -261,52 +246,7 @@ CLAUDE.md 是**高优先级入口**。塞太多反而稀释关键约束。
 
 ---
 
-## 6. 验证规范本身的"能力边界"
-
-### 6.1 跑现有 fixture
-
-```bash
-# 单个 fixture
-mkdir -p /tmp/test && cp __tests__/spec-fixtures/naming/typescript/bad.ts /tmp/test/index.ts
-cd /tmp/test && CODEGRAPH_ALLOW_UNSAFE_NODE=1 codegraph init
-# 然后用 MCP 工具查
-
-# 跑所有 fixture
-for f in __tests__/spec-fixtures/**/bad.ts; do
-  echo "=== $f ==="
-  mkdir -p /tmp/cg-test && cp "$f" /tmp/cg-test/index.ts
-  cd /tmp/cg-test && CODEGRAPH_ALLOW_UNSAFE_NODE=1 codegraph init > /dev/null 2>&1
-  # ... 跑断言
-  cd - > /dev/null
-done
-```
-
-### 6.2 添加新 fixture
-
-每个规范点都应该有 fixture：
-
-```
-__tests__/spec-fixtures/<group>/<lang>/
-├── bad.<ext>        # 反例
-├── good.<ext>       # 正例
-└── README.md        # 验证方法
-```
-
-详见 `__tests__/spec-fixtures/README.md`。
-
-### 6.3 规范迭代
-
-发现新情况时：
-
-1. 写新 fixture（bad + good）
-2. 跑 `verify-spec.mjs` 看是否检测
-3. 跑 `codegraph_*` 工具对比 bad/good 行为
-4. 更新 `docs/` + `RESULTS.md`
-5. 更新 `CHANGELOG.md` 记录变更
-
----
-
-## 7. 常见问题
+## 6. 常见问题
 
 ### Q1：verify-spec.mjs 在大代码库上会慢吗？
 
@@ -339,7 +279,7 @@ RULES['my-rule'] = {
 
 ### Q4：规范更新了，AI 不读新版本怎么办？
 
-- `CLAUDE.md` 顶部放日期戳：`- 规范版本：v0.2 (2026-06-25)`
+- `CLAUDE.md` 顶部放日期戳：`- 规范版本：v0.11 (2026-06-25)`
 - `CHANGELOG.md` 记每次变更
 - 重大变更发团队通告
 
@@ -357,7 +297,7 @@ node codegraph-spec/scripts/verify-spec.mjs src/ --rules=anonymous-export,string
 
 ---
 
-## 8. 推荐组合
+## 7. 推荐组合
 
 ### 小型项目 / 试用
 
@@ -374,22 +314,14 @@ node codegraph-spec/scripts/verify-spec.mjs src/ --rules=anonymous-export,string
 ### 大型 / 长期
 
 - 方式 C（完整）
-- CI 集成 + PR Gate + 合约测试
+- CI 集成 + PR Gate
 - 季度复盘规范
 
 ---
 
-## 9. 反馈
+## 8. 反馈
 
-规范有问题？在 `docs/CHANGELOG.md` 末尾加 issue：
+发现问题或想要新规则/语言支持？见 [`FEEDBACK.md`](FEEDBACK.md)（三类反馈 + 反馈要素 + 渠道 + 更新机制）。
 
-```markdown
-## YYYY-MM-DD — Issue: <标题>
-
-- 触发：实测 / 用户反馈 / AI agent 卡住
-- 现状：<描述>
-- 建议：<修改>
-- 影响：<影响范围>
-```
-
-或者直接改 `docs/` 对应章节 + 更新 `CHANGELOG.md`。
+- GitHub issue：https://github.com/ismyu/codegraph-code-rule/issues
+- 你的 `codegraph-spec/` 是独立副本，**不自动更新** —— 看 `docs/CHANGELOG.md` 按需迁移，或重新 cp（注意保留本地改动）

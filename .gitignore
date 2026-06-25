@@ -22,8 +22,7 @@ codegraph-main/
 
 # 备份目录（备份用于回滚，不入仓）
 .backup/
-codegraph-spec/.backup/
-codegraph-spec/__tests__/spec-fixtures/per-rule-test/results/
+__tests__/spec-fixtures/per-rule-test/results/
 
 # 临时文件
 /tmp/

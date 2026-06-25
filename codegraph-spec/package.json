@@ -1,6 +1,6 @@
 {
   "name": "codegraph-friendly-spec",
-  "version": "0.1.0",
+  "version": "0.11.0",
   "description": "Coding specification for AI agents using codegraph to navigate code",
   "type": "module",
   "main": "index.js",
@@ -8,9 +8,7 @@
     "lint:spec": "node scripts/verify-spec.mjs src/",
     "lint:spec:json": "node scripts/verify-spec.mjs src/ --format=json > spec-report.json",
     "lint:spec:quiet": "node scripts/verify-spec.mjs src/ --quiet",
-    "test:fixtures": "node scripts/run-fixtures.mjs",
-    "test:fixtures:single": "node scripts/run-fixtures.mjs --fixture=naming/typescript",
-    "test": "npm run lint:spec:quiet && npm run test:fixtures"
+    "test": "npm run lint:spec:quiet"
   },
   "keywords": [
     "codegraph",
@@ -26,9 +24,8 @@
   "files": [
     "docs/",
     "scripts/",
-    "__tests__/",
-    "CLAUDE.md",
     "package.json",
-    "README.md"
+    "README.md",
+    "FEEDBACK.md"
   ]
 }

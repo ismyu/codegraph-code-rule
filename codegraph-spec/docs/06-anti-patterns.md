@@ -1,7 +1,7 @@
 # 06 - 反模式速查
 
 > 每条反模式用「错 → 对 + 影响」对照，agent 一眼能扫读。
-> 清单见 [`CLAUDE.md`](../../../CLAUDE.md)；实证见 `__tests__/spec-fixtures/RESULTS.md`。
+> 清单见 [`CLAUDE.md`](../../../CLAUDE.md)；实证见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ---
 

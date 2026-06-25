@@ -3,6 +3,29 @@
 > 标准：信息完整性 —— 违反后 codegraph 索引中关键信息【缺失】或【错误】→ 进 CLAUDE.md
 > 最终裁定：v0.8（2026-06-24）—— **8 条进 CLAUDE.md**（6 新增 + 2 已覆盖确认）
 
+## v0.10 verify-spec.mjs 多语言检测覆盖（修复名实不符）
+
+> 详细见 [CHANGELOG v0.10](../../../codegraph-spec/docs/CHANGELOG.md)。本段记多语言规则真假阳/阴实测（subagent 复核五项全 PASS）。
+
+**背景**：verify-spec.mjs 声明 18 语言但规则全是 JS/TS regex，扫 Python `def procUR` 返 `0 violations` 假合规。
+
+**新增/扩展 + 实测证据**：
+
+| 规则 | 语言 | 实测证据 |
+|---|---|---|
+| `short-identifier`（新增，info） | ts/py/java | N.3 三语言各报 procUR+calcOT（共 6）；good.* 零报；codegraph-main/src 143 文件 **0 误报** |
+| `error-swallow`（扩 Python） | py | `except+pass` 报（单行 + 多行体各 1） |
+| `dynamic-method-call`（扩 getattr） | py | `getattr(o,n)()` + `dict[key]()` 报；CP.3 bad.py `#` 注释行不误报 |
+| `#` 注释过滤（lang 感知） | py/ruby | CP.3 bad.py L1 注释含 `handlers[name]()` 文本不再误报；Rust `#` 属性宏不过滤 |
+
+**已知漏报**：`vldEml`（无连续大写的辅音缩写）—— 3 处 ts/py/java 均漏，启发式局限（连续 ≥2 大写），文档标注；完美检测需常用词白名单，过度工程。
+
+**codegraph 索引可达性**（规则必要性不回归）：N.3 bad.py 短缩写 `process_user_registration` / `validate_email_address` / `calculate_order_total` 自然语言搜索全 no results；good 完整命名全命中。
+
+**未覆盖**（待补，缺 fixture）：Go/Rust/Swift/Kotlin/Dart/C++/PHP/Ruby 语言特有反模式。Java `Map.get().apply()` 派发（误报风险高，由 codegraph query 侧体现）。
+
+---
+
 ## v0.8 最终决定
 
 ### 必做（CLAUDE.md）

@@ -2,6 +2,82 @@
 
 > 记录每次基于实测的规范调整、补充、修正。
 
+## v0.11 — 2026-06-25
+
+### 分发模板纯净分离（根 CLAUDE.md 不再含本项目信息）
+
+**问题**：根 `CLAUDE.md` 身兼两职——既是本仓库开发入口（含 codegraph-main 上游、目录结构、备份/subagent 维护流程），又被 `cp` 分发给其他项目作规范入口。使用者项目既没有 codegraph-main 也不维护 spec，这些信息全是噪声。
+
+**改动**：
+1. 根 `CLAUDE.md` → **纯净分发模板**：必做 + 必避 + 校验两层（verify-spec 扫描 + codegraph 索引验证）+ 查询地图。去除项目结构 / subagent 复核 / 备份回滚章节。
+2. 新建根 `DEVELOPMENT.md`：本仓库维护者指南（项目结构 + codegraph-main 上游说明 + 校验四层含 subagent/备份 + 分发模型）。**不被 cp 分发**。
+3. `codegraph-spec/README.md` 纯净化：去除 `../codegraph-main/src` 引用；安装步骤加 `.backup/` 清理提示；验证命令改为使用者项目根视角。
+
+**验证**：模拟 `cp -r codegraph-spec CLAUDE.md /目标/` —— 分发物仅 `CLAUDE.md` + `codegraph-spec/`（docs/scripts/package.json/README/FEEDBACK），无 `codegraph-main` / `DEVELOPMENT.md` / `__tests__` / `.github` / `.backup` / `run-fixtures.mjs` / `SPEC.md` / `STYLE.md` 泄漏；分发物内无悬空引用（仅 CHANGELOG 历史提及 + 07 通用 codegraph 行为 + FEEDBACK 的上游反馈引导）；使用者视角 verify-spec 正常命中反模式。
+
+### codegraph-spec/ 纯净化（分发包只含使用者需要的）
+
+`codegraph-spec/` 重构为纯净分发包，非分发资产移到仓库根：
+
+| 移出（→ 仓库根） | 理由 |
+|---|---|
+| `__tests__/` | 维护测试资产（fixture + test-rule.mjs + SUMMARY），使用者不跑测试 |
+| `.github/workflows/spec-check.yml` | 本仓库 CI（路径写死 `codegraph-spec/src/`、跑 run-fixtures），对使用者项目无效 |
+| `.backup/` | 维护备份（已 gitignore） |
+| `scripts/run-fixtures.mjs` | 维护测试运行器（跑 fixture），依赖已移出的 __tests__ |
+| `docs/SPEC.md` / `docs/STYLE.md` | 维护者向（项目结构 / 写 fixture 风格），引用已移出资产 |
+
+**引用清理**：
+- 根 `CLAUDE.md` 查询地图：SUMMARY 引用 → CHANGELOG（使用者无 SUMMARY）
+- `codegraph-spec/README.md`：删 RESULTS 行 + run-fixtures 验证
+- `codegraph-spec/package.json`：删 test:fixtures scripts + files 去 `__tests__/`/`CLAUDE.md`
+- `codegraph-spec/FEEDBACK.md`：删 `.backup` rm 行
+- `codegraph-spec/docs/INTEGRATION.md`：删 §4.3 fixture 合约测试 + §6 验证规范能力边界；§4.1 CI paths 改 `src/**`；§9 反馈改指 FEEDBACK.md
+- `codegraph-spec/docs/06-anti-patterns.md`：RESULTS 引用 → CHANGELOG
+- `__tests__/spec-fixtures/per-rule-test/SUMMARY.md`：相对链接 +`codegraph-spec/` 层级
+- `.github/workflows/spec-check.yml`：触发路径 + run-fixtures 路径更新
+- `.gitignore`：results + .backup 路径更新
+
+**codegraph-spec/ 最终内容**（纯净分发包）：`docs/`（00-07 + per-language + CHANGELOG + INTEGRATION）+ `scripts/verify-spec.mjs` + `package.json` + `README.md` + `FEEDBACK.md`。
+
+**备份**：`.backup/v0.11-pure-distribution-template/`（CLAUDE.md + codegraph-spec/README.md；.backup 已 gitignore 不入仓）。
+
+---
+
+## v0.10 — 2026-06-25
+
+### verify-spec.mjs 多语言检测「彻底改进」—— 修复历史名实不符
+
+**问题**：`verify-spec.mjs` 的 `SOURCE_EXTENSIONS` 声明支持 18 种语言，但 12 条规则 regex 全是 JS/TS 语法。实测扫 Python `def procUR(fd)` 返回 `0 violations`——CLAUDE.md 必避的「短缩写标识符」在 Python 里完全不被检测，用户拿到空报告误以为合规。
+
+**改动**（架构 + 新规则，185 行变更）：
+
+1. **架构**：新增 `RULE_LANGS` 映射表集中管理每条规则适用语言；`langOf()` / `ruleApplies()` 按 `filePath` 扩展名分发。JS/TS 专用规则（`anonymous-export` / `any-usage` / `string-callback` / `wildcard-re-export` / `non-null-assertion` / `string-status-type` / `large-function`）不再误扫 Python；`deep-nesting` 限定大括号语言（排除 Python/Ruby 缩进语言）。
+
+2. **新增 `short-identifier`**（info，跨 ts/js/py/java）：检测函数/方法定义名含连续 ≥2 大写字母且长度 ≤8（覆盖 `procUR` / `calcOT` / `URL` / `ID` 类缩写）。
+
+3. **`error-swallow` 扩展 Python**：`except: pass` / `except ...:` 换行 `pass`。
+
+4. **`dynamic-method-call` 扩展 Python**：`getattr(obj, name)()`（PY.7）。
+
+5. **`isFalsePositiveLine` lang 感知**：Python/Ruby `#` 行注释过滤（既有 gap —— 之前 Python `#` 注释里的代码模式被误报；Rust `#` 是属性宏，不过滤）。
+
+**针对性验证（不全量跑 run-all.sh）**：
+- short-identifier：N.3 fixture 三语言（ts/py/java）各报 procUR+calcOT（共 6），good 零报；codegraph-main/src（143 文件）**0 误报**。
+- 综合 py 样本：short-id=1 / error-swallow=2 / dynamic=2，全符合预期。
+- CP.3 bad.py：`#` 注释行不再误报，仅报 line 12 真实违规。
+- codegraph 索引可达性：N.3 bad.py 短缩写自然语言搜索全 no results，good 完整命名全命中 → 规则必要性不回归。
+- subagent 独立复核：五项全 PASS，无意外误报/漏报。
+
+**已知局限**（脚本头部 + 本条目标注）：
+- short-identifier 漏报 `vldEml` 类（无连续大写的辅音缩写）—— 完美检测需常用词白名单，过度工程。
+- Java `Map.get().apply()` 派发不静态检测（误报风险高于收益，由 codegraph 侧 query 体现）。
+- Go/Rust/Swift/Kotlin/Dart/C++/PHP/Ruby 语言特有反模式待补（缺 fixture 无法针对性验证）。
+
+**备份**：`codegraph-spec/.backup/v0.10-multi-lang-rules/verify-spec.mjs`。
+
+---
+
 ## v0.9 — 2026-06-24
 
 ### Codegraph 内部合成边机制实测 → CLAUDE.md 增 4 条必避（1 条撤回）

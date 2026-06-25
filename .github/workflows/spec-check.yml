@@ -7,8 +7,7 @@ name: Codegraph Spec Check
 on:
   pull_request:
     paths:
-      - 'codegraph-spec/src/**'
-      - 'codegraph-spec/__tests__/spec-fixtures/**'
+      - '__tests__/spec-fixtures/**'
       - 'codegraph-spec/**'
       - '.github/workflows/spec-check.yml'
   push:
@@ -84,16 +83,16 @@ jobs:
         env:
           CODEGRAPH_ALLOW_UNSAFE_NODE: '1'
         run: |
-          node codegraph-spec/scripts/run-fixtures.mjs --out=codegraph-spec/fixture-results.md
+          node scripts/run-fixtures.mjs --out=fixture-results.md
           echo "---"
-          cat codegraph-spec/fixture-results.md
+          cat fixture-results.md
 
       - name: Upload fixture results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fixture-results
-          path: codegraph-spec/fixture-results.md
+          path: fixture-results.md
 
   # ============================================================================
   # Job 3: PR 评论（仅 PR 触发）
