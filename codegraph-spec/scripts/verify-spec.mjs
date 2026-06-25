@@ -122,7 +122,7 @@ const RULE_LANGS = {
   'wildcard-re-export':   JS_TS_EXTS,                 // export * 是 ESM 语法
   'non-null-assertion':   JS_TS_EXTS,                 // !. 是 TS 语法
   'string-status-type':   JS_TS_EXTS,                 // type X = 'a' | 'b' 是 TS 语法
-  'large-function':       JS_TS_EXTS,                 // functionRegex 只识别 JS function/const=> 语法
+  'large-function':       [...JS_TS_EXTS, '.java'],   // v0.12: 加 Java 方法签名识别
   'deep-nesting':         BRACE_EXTS,                 // 依赖 {} 配对（Python/Ruby 缩进语言排除）
   'short-identifier':     [...JS_TS_EXTS, '.py', '.java'],  // 跨 ts/js/py/java 函数/方法定义名
   // 全语言（未列出）：utility-bucket（文件名）/ service-locator / error-swallow / dynamic-method-call
@@ -326,14 +326,17 @@ const RULES = {
       let funcStart = -1;
       let funcName = '';
       const functionRegex = /^\s*(?:export\s+)?(?:async\s+)?function\s+(\w+)|^\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s+)?\([^)]*\)\s*=>/;
+      // v0.12: Java 方法签名识别（修饰符 + 返回类型 + 方法名）
+      const javaMethodRegex = /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:public|private|protected)\s+(?:static\s+)?[\w<>,\[\]\s]+\s+(\w+)\s*\(/;
 
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        const match = line.match(functionRegex);
+        const isJava = langOf(filePath) === 'java';
+        const match = line.match(isJava ? javaMethodRegex : functionRegex);
         if (match && depth === 0) {
           funcName = match[1] || match[2];
           funcStart = i;
-          depth = countBraces(line) - countBraces(line, '{', '}');
+          depth = isJava ? countBraces(line) : (countBraces(line) - countBraces(line, '{', '}'));
           if (depth <= 0) {
             // 单行函数，不检测
             funcStart = -1;
