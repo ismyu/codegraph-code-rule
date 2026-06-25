@@ -411,6 +411,7 @@ const RULES = {
     check(filePath, content, lines) {
       const findings = [];
       const name = basename(filePath).toLowerCase();
+      // 原 JS/TS 黑名单（不变）
       const badNames = ['utils.ts', 'helpers.ts', 'misc.ts', 'common.ts', 'shared.ts', 'stuff.ts', 'util.ts'];
       if (badNames.includes(name) || badNames.some(b => name.endsWith('/' + b))) {
         findings.push({
@@ -421,6 +422,20 @@ const RULES = {
           message: `文件 ${name} 是"通用桶"，应按业务域拆分（orders/, users/, auth/）`,
           severity: 'warning',
         });
+        return findings;
+      }
+      // v0.12: Java 后缀检测（endsWith 避免贪婪前缀 bug）
+      if (langOf(filePath) === 'java') {
+        if (name.endsWith('utils.java') || name.endsWith('util.java') || name.endsWith('helper.java')) {
+          findings.push({
+            line: 1,
+            column: 1,
+            text: name,
+            rule: 'utility-bucket',
+            message: `文件 ${name} 是 *Utils/*Util/*Helper 反模式命名 — 按业务域拆分（accounts/ audit/ reconciliation/）`,
+            severity: 'warning',
+          });
+        }
       }
       return findings;
     },
