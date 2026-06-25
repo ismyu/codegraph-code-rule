@@ -194,6 +194,111 @@ codegraph 用 `filePath` 作为去重 tie-breaker。包名与文件夹一致 →
 
 ---
 
+## JAVA.11 方法体 ≤ 50 行
+
+| ❌ 错 | ✅ 对 |
+|---|---|
+| `randomSampling()` 内联 strata 配置 / 抽样 / 校验 / 落库 / 日志（177 行） | 拆 `buildStrata()` / `drawSamples()` / `validateSamples()` / `persistSamples()` |
+
+**实证**（`myuu-audit-agent/service/impl/AuditProjectCompanyVoucherSamplingServiceImpl.java`）：
+| 行数 | 方法 |
+|---|---|
+| 177 | `randomSampling` (line 210) |
+| 178 | `cutoffTestAutoSampling` (line 509) |
+| 148 | `getVoucherFillPlan` (line 789) |
+
+**影响**：`codegraph explore randomSampling` body 被截断，agent 看不到完整职责链。
+
+---
+
+## JAVA.12 禁止字段注入
+
+| ❌ 错 | ✅ 对 |
+|---|---|
+| `@Autowired private TemplateFileNodeMapper mapper;` | `private final TemplateFileNodeMapper mapper;` + 构造器 |
+| `@Resource private JdbcTemplate jdbc;` | 同上 |
+
+**实证**：`myuu-audit-agent/service/impl/AuditProjectCompanyWorkPaperSnapshotServiceImpl.java:50,53` 同时用 `@Resource` + `@Autowired`，违反 JAVA.4（已有规则但被 `@Autowired` 字段写法绕过）。
+
+**影响**：构造器参数进 `type_of` 边；字段注入是 setter-like 后期绑定，依赖图断裂。
+
+---
+
+## JAVA.13 `*Utils.java` / `*Util.java` / `*Helper.java` 是反模式
+
+| ❌ 错 | ✅ 对 |
+|---|---|
+| `utils/ServiceCrudUtils.java`（含业务 CRUD 操作） | `service/impl/AccountServiceImpl.java` 内私有方法 |
+| `utils/DataConvertUtils.java`（混杂多种领域转换） | `accounts/AccountConverter.java` `reconciliation/ReconciliationConverter.java` |
+
+**实证**（`myuu-audit-agent/utils/`）：
+| 方法数 | 类 | 文件 |
+|---|---|---|
+| 15 | `MyFileUtils` | MyFileUtils.java |
+| 5 | `DataConvertUtils` | DataConvertUtils.java |
+| 2 | `ServiceCrudUtils`（含业务 CRUD） | ServiceCrudUtils.java |
+
+**按业务域拆分**：`accounts/` `audit/` `reconciliation/` `excel/` `auth/` — 每个域内 Converter/Validator/Loader。
+
+**与 A8 关系**：A8 通用规则（utils.ts 等）；JAVA.13 是 Java 命名风格的具体化。
+
+---
+
+## JAVA.14 禁止 `throw new RuntimeException`
+
+| ❌ 错 | ✅ 对 |
+|---|---|
+| `throw new RuntimeException("非法的目录路径：路径为空")` | `throw new IllegalPathException(path, "empty")` |
+| `throw new RuntimeException("SHA-256 计算失败", e)` | `throw new CryptoException("SHA-256 failed", e)` |
+
+**实证**：
+- `myuu-audit-agent/service/impl/AuditProjectCompanyWorkPaperSnapshotServiceImpl.java:208,214,234,237,246,252,274,277` — 8 处路径校验都抛 RuntimeException
+- `myuu-audit-agent/auth/security/RefreshTokenService.java:157`
+- `myuu-audit-agent/utils/excelUtils/EasyExcelUtils.java:93`
+
+**影响**：codegraph 看不到具体异常类节点（`IllegalPathException` vs `CryptoException`），错误处理路径扁平化，agent 无法针对性 catch。
+
+---
+
+## JAVA.15 `catch + log.*` 是吞错
+
+| ❌ 错 | ✅ 对 |
+|---|---|
+| `} catch (Exception e) { log.debug("XSSF属性读取失败，使用默认值: {}", e.getMessage()); }` | `} catch (SpecificException e) { throw new ConversionException(styleKey, e); }` 或重新抛出 |
+
+**实证**：`myuu-audit-agent/univer/convert/sax/SaxStyleConverter.java` 多处单行 log-only catch（行 64 / 232 / 267 / 313 / 340 / 348）。
+
+**判定启发式**：单行 catch 且体仅含 `log.*(...)`（无 throw / rethrow / 业务处理）= 吞错。多行 catch（catch 闭合 `}` 在一行、log.* 在下一行）同样检测。
+
+**影响**：error 路径在 call graph 消失，看不到异常类节点 → agent 排查问题时只能看到 "log 信息"，无法定位根因。
+
+---
+
+## JAVA.16 类体 ≤ 500 行（巨型类）
+
+| ❌ 错 | ✅ 对 |
+|---|---|
+| `AuditProjectCompanyVoucherSamplingServiceImpl.java` 988 行（含 6+ 个巨型方法） | 按职责拆 `VoucherSamplingService` + `CutoffTestService` + `FillPlanService` |
+
+**实证**（`myuu-audit-agent/service/impl/`）：
+| 行数 | 类 |
+|---|---|
+| 988 | AuditProjectCompanyVoucherSamplingServiceImpl |
+| 697 | AuditProjectCompanyServiceImpl |
+| 671 | AgingAnalysisServiceImpl |
+| 666 | AuditProjectCompanyWorkPaperSnapshotServiceImpl |
+| 655 | AccountVoucherTableServiceImpl |
+| 565 | AuditProjectCompanySubjectDetailServiceImpl |
+| 543 | MinioFileServiceImpl |
+| 538 | ReconciliationServiceImpl |
+| 501 | AccountSubjectTableServiceImpl |
+
+**影响**：`codegraph explore node AuditProjectCompanyVoucherSamplingServiceImpl` body 被截断，agent 看不到完整职责链；多个巨型方法嵌套 → 进一步放大 §JAVA.11 问题。
+
+**与 JAVA.11 关系**：F.1 (≤ 50 行/方法) + JAVA.16 (≤ 500 行/类) 双层约束。**先类后方法** — 巨型类几乎必然含巨型方法。
+
+---
+
 ## 常见问题
 
 **Q: Lombok 影响搜索？**
@@ -207,3 +312,9 @@ A: codegraph 看源码类型注解；运行期类型用 `TypeToken` 模式。
 
 **Q: Spring `@Component` / `@Service` / `@Repository` 区别？**
 A: codegraph 看的是 `@*Mapping` / `@Bean` 等路由 / 工厂注解；通用 stereotype 注解不改变识别。
+
+**Q: 已有 `*Utils.java` 如何渐进重构？**
+A: 1) 加 `@Deprecated` + Javadoc 指向新位置；2) 新代码走 domain-specific 路径；3) 每季度审计 `grep -r '\*Utils\.java' src/` 削减存量。
+
+**Q: 巨型类（> 500 行）怎么拆？**
+A: 按职责聚类方法 → 提独立 Service / Manager / Helper。如 `SamplingServiceImpl` 含 5 步骤，可拆 `SamplingQueryService` + `SamplingDrawService` + `SamplingPersistService`。
